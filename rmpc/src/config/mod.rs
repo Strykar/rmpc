@@ -39,6 +39,16 @@ use crate::{
     tmux,
 };
 
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FilterMode {
+    /// case-insensitive substring match
+    #[default]
+    Contains,
+    /// case-insensitive in-order subsequence match, "nvrmnd" matches
+    /// "Nevermind"
+    Fuzzy,
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -53,6 +63,7 @@ pub struct Config {
     pub max_fps: u32,
     pub scrolloff: usize,
     pub wrap_navigation: bool,
+    pub filter_mode: FilterMode,
     pub keybinds: KeyConfig,
     pub normal_timeout_ms: u64,
     pub insert_timeout_ms: u64,
@@ -126,6 +137,7 @@ pub struct ConfigFile {
     pub max_fps: u32,
     scrolloff: usize,
     wrap_navigation: bool,
+    filter_mode: FilterMode,
     status_update_interval_ms: Option<u64>,
     select_current_song_on_change: bool,
     center_current_song_on_change: bool,
@@ -224,6 +236,7 @@ impl Default for ConfigFile {
             enable_config_hot_reload: true,
             enable_keepalive: true,
             wrap_navigation: false,
+            filter_mode: FilterMode::default(),
             password: None,
             artists: ArtistsFile::default(),
             ignore_leading_the: false,
@@ -317,6 +330,7 @@ impl ConfigFile {
             max_fps: self.max_fps,
             scrolloff: self.scrolloff,
             wrap_navigation: self.wrap_navigation,
+            filter_mode: self.filter_mode,
             status_update_interval_ms: self.status_update_interval_ms.map(|v| v.max(100)),
             mpd_read_timeout: Duration::from_millis(self.mpd_read_timeout_ms),
             mpd_write_timeout: Duration::from_millis(self.mpd_write_timeout_ms),

@@ -121,9 +121,11 @@ impl DirStackItem for DirOrSong {
         match self {
             DirOrSong::Dir { name, display_name, .. } => {
                 let name = display_name.as_ref().unwrap_or(name);
-                if name.is_empty() { "Untitled" } else { name.as_str() }
-                    .to_lowercase()
-                    .contains(&filter.to_lowercase())
+                crate::ui::song_ext::value_matches_filter(
+                    if name.is_empty() { "Untitled" } else { name.as_str() },
+                    filter,
+                    ctx.config.filter_mode,
+                )
             }
             DirOrSong::Song(s) => s.matches_formats(song_format, filter, ctx),
         }

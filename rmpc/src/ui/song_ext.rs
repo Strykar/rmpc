@@ -11,6 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{
     config::{
+        FilterMode,
         sort_mode::{SortMode, SortOptions},
         theme::{
             SymbolsConfig,
@@ -363,15 +364,14 @@ impl SongExt for Song {
         filter: &str,
         ctx: &Ctx,
     ) -> bool {
+        let mode = ctx.config.filter_mode;
         for format in formats {
             let match_found = match &format.kind {
-                PropertyKindOrText::Text(value) => {
-                    Some(value.to_lowercase().contains(&filter.to_lowercase()))
-                }
+                PropertyKindOrText::Text(value) => Some(value_matches_filter(value, filter, mode)),
                 PropertyKindOrText::Sticker(key) => {
                     ctx.song_stickers(&self.file)
                         .and_then(|s| s.get(key))
-                        .map(|value| value.to_lowercase().contains(&filter.to_lowercase()))
+                        .map(|value| value_matches_filter(value, filter, mode))
                         .or_else(|| {
                             format.default.as_ref().map(|f| {
                                 self.matches_formats(std::iter::once(f.as_ref()), filter, ctx)
@@ -385,18 +385,18 @@ impl SongExt for Song {
                                 self.matches_formats(std::iter::once(f.as_ref()), filter, ctx)
                             })
                         },
-                        |p| Some(p.to_lowercase().contains(&filter.to_lowercase())),
+                        |p| Some(value_matches_filter(&p, filter, mode)),
                     )
                 }
                 PropertyKindOrText::Group(_) => format
                     .as_string(Some(self), "", TagResolutionStrategy::All, ctx)
-                    .map(|v| v.to_lowercase().contains(&filter.to_lowercase())),
+                    .map(|v| value_matches_filter(&v, filter, mode)),
                 PropertyKindOrText::Transform(Transform::Truncate { .. }) => format
                     .as_string(Some(self), "", TagResolutionStrategy::All, ctx)
-                    .map(|v| v.to_lowercase().contains(&filter.to_lowercase())),
+                    .map(|v| value_matches_filter(&v, filter, mode)),
                 PropertyKindOrText::Transform(Transform::Replace { .. }) => format
                     .as_string(Some(self), "", TagResolutionStrategy::All, ctx)
-                    .map(|v| v.to_lowercase().contains(&filter.to_lowercase())),
+                    .map(|v| value_matches_filter(&v, filter, mode)),
             };
             if match_found.is_some_and(|v| v) {
                 return true;
@@ -663,5 +663,56 @@ impl SongExt for Song {
         }
 
         Some(line)
+    }
+}
+
+/// Match a rendered value against the pane filter according to the
+/// configured mode. Fuzzy is an in-order subsequence match, so "nvrmnd"
+/// matches "Nevermind"; both modes are case-insensitive.
+pub(crate) fn value_matches_filter(value: &str, filter: &str, mode: FilterMode) -> bool {
+    match mode {
+        FilterMode::Contains => value.to_lowercase().contains(&filter.to_lowercase()),
+        FilterMode::Fuzzy => {
+            let mut haystack = value.chars().flat_map(char::to_lowercase);
+            filter
+                .chars()
+                .flat_map(char::to_lowercase)
+                .all(|needle| haystack.by_ref().any(|h| h == needle))
+        }
+    }
+}
+
+#[cfg(test)]
+mod filter_mode_tests {
+    use super::value_matches_filter;
+    use crate::config::FilterMode;
+
+    #[test]
+    fn contains_is_case_insensitive_substring() {
+        assert!(value_matches_filter("Nevermind", "verm", FilterMode::Contains));
+        assert!(value_matches_filter("Nevermind", "VERM", FilterMode::Contains));
+        assert!(!value_matches_filter("Nevermind", "nvrmnd", FilterMode::Contains));
+    }
+
+    #[test]
+    fn fuzzy_matches_in_order_subsequence() {
+        assert!(value_matches_filter("Nevermind", "nvrmnd", FilterMode::Fuzzy));
+        assert!(value_matches_filter("Nevermind", "NVRMND", FilterMode::Fuzzy));
+        assert!(value_matches_filter("Never Mind the Bollocks", "nvmb", FilterMode::Fuzzy));
+        assert!(value_matches_filter("Nevermind", "verm", FilterMode::Fuzzy));
+    }
+
+    #[test]
+    fn fuzzy_rejects_out_of_order_and_missing() {
+        assert!(!value_matches_filter("Nevermind", "dnm", FilterMode::Fuzzy));
+        assert!(!value_matches_filter("abc", "abcd", FilterMode::Fuzzy));
+        assert!(!value_matches_filter("", "a", FilterMode::Fuzzy));
+    }
+
+    #[test]
+    fn empty_filter_matches_everything() {
+        assert!(value_matches_filter("anything", "", FilterMode::Contains));
+        assert!(value_matches_filter("anything", "", FilterMode::Fuzzy));
+        assert!(value_matches_filter("", "", FilterMode::Fuzzy));
     }
 }
