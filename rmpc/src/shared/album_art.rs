@@ -41,13 +41,14 @@ pub fn assemble_slides(
             .filter(|art| embedded.as_ref().is_none_or(|embedded| ***embedded != *art))
             .map(Arc::new),
     };
-    let files = match order {
-        AlbumArtOrder::EmbeddedOnly => Vec::new(),
-        _ => files
+    let files = if matches!(order, AlbumArtOrder::EmbeddedOnly) {
+        Vec::new()
+    } else {
+        let files = files
             .into_iter()
             .filter(|file| embedded.as_ref().is_none_or(|embedded| !file_matches(file, embedded)))
-            .map(ArtSlide::File)
-            .collect(),
+            .collect();
+        dedupe_files_by_content(files).into_iter().map(ArtSlide::File).collect()
     };
 
     let embedded = embedded.map(ArtSlide::Bytes);
@@ -68,8 +69,44 @@ fn file_matches(file: &Path, bytes: &[u8]) -> bool {
         && std::fs::read(file).is_ok_and(|contents| contents == bytes)
 }
 
+/// Drops files whose content is identical to an earlier file, keeping the
+/// first occurrence. Albums commonly carry byte-identical copies of the same
+/// cover in every disc directory or behind differently named symlinks. Files
+/// are read only when their sizes collide.
+fn dedupe_files_by_content(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut kept: Vec<(PathBuf, u64, Option<Vec<u8>>)> = Vec::new();
+
+    'candidates: for file in files {
+        let size = std::fs::metadata(&file).map_or(0, |m| m.len());
+        if size > 0 {
+            let mut contents: Option<Vec<u8>> = None;
+            for (kept_path, kept_size, kept_contents) in &mut kept {
+                if *kept_size != size {
+                    continue;
+                }
+                if kept_contents.is_none() {
+                    *kept_contents = std::fs::read(&*kept_path).ok();
+                }
+                if contents.is_none() {
+                    contents = std::fs::read(&file).ok();
+                }
+                if let (Some(kept_contents), Some(contents)) =
+                    (kept_contents.as_ref(), contents.as_ref())
+                    && kept_contents == contents
+                {
+                    continue 'candidates;
+                }
+            }
+        }
+        kept.push((file, size, None));
+    }
+
+    kept.into_iter().map(|(path, ..)| path).collect()
+}
+
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
 const COVER_STEMS: &[&str] = &["cover", "folder", "front"];
+const ARTWORK_DIRS: &[&str] = &["cover", "covers", "art", "artwork", "scans"];
 
 /// Finds image files related to the given song by scanning its directory in
 /// the music library. For songs inside a disc subdirectory (CD1, Disc 2, ...)
@@ -87,12 +124,12 @@ pub fn discover_directory_images(music_dir: &Path, song_uri: &str) -> Vec<PathBu
         return Vec::new();
     }
 
-    let mut result = list_images(&dir);
+    let mut result = list_images_and_artwork_dirs(&dir);
 
     if is_disc_directory(&dir)
         && let Some(parent) = dir.parent()
     {
-        result.extend(list_images(parent));
+        result.extend(list_images_and_artwork_dirs(parent));
 
         let mut siblings: Vec<PathBuf> = std::fs::read_dir(parent)
             .map(|entries| {
@@ -106,11 +143,41 @@ pub fn discover_directory_images(music_dir: &Path, song_uri: &str) -> Vec<PathBu
         siblings.sort();
 
         for sibling in siblings {
-            result.extend(list_images(&sibling));
+            result.extend(list_images_and_artwork_dirs(&sibling));
         }
     }
 
     result
+}
+
+/// Lists images in the given directory followed by images in its immediate
+/// artwork subdirectories (Cover, Scans, ...).
+fn list_images_and_artwork_dirs(dir: &Path) -> Vec<PathBuf> {
+    let mut result = list_images(dir);
+
+    let mut artwork_dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir() && is_artwork_directory(path))
+                .collect()
+        })
+        .unwrap_or_default();
+    artwork_dirs.sort();
+
+    for artwork_dir in artwork_dirs {
+        result.extend(list_images(&artwork_dir));
+    }
+
+    result
+}
+
+/// Matches directory names commonly used to store album artwork.
+fn is_artwork_directory(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| ARTWORK_DIRS.iter().any(|a| name.eq_ignore_ascii_case(a)))
 }
 
 /// Lists image files in the given directory, cover-named files first, the
@@ -291,6 +358,25 @@ mod assembly_tests {
     }
 
     #[test]
+    fn files_with_identical_content_are_deduped() {
+        let music = TempMusicDir::new();
+        music.write("Album/front.jpg", b"same-image");
+        music.write("Album/CD2/copy.jpg", b"same-image");
+        music.write("Album/back.jpg", b"different-image");
+        let front = music.path().join("Album/front.jpg");
+        let back = music.path().join("Album/back.jpg");
+
+        let slides = assemble_slides(
+            None,
+            None,
+            vec![front.clone(), back.clone(), music.path().join("Album/CD2/copy.jpg")],
+            AlbumArtOrder::EmbeddedFirst,
+        );
+
+        assert_eq!(slides, vec![ArtSlide::File(front), ArtSlide::File(back)]);
+    }
+
+    #[test]
     fn file_with_same_content_as_embedded_is_deduped() {
         let music = TempMusicDir::new();
         music.write("Album/cover.jpg", b"embedded");
@@ -419,6 +505,41 @@ mod discovery_tests {
             "Album/front.jpg",
             "Album/booklet.png",
             "Album/CD2/cover.jpg",
+        ]);
+    }
+
+    #[test]
+    fn scans_artwork_subdirectories() {
+        let music = TempMusicDir::new();
+        music.touch("Album/song.flac");
+        music.touch("Album/front.jpg");
+        music.touch("Album/Cover/Back.jpg");
+        music.touch("Album/Cover/Full.jpg");
+        music.touch("Album/Other/ignored.jpg");
+
+        let result = discover_directory_images(music.path(), "Album/song.flac");
+
+        assert_eq!(relative(music.path(), result), vec![
+            "Album/front.jpg",
+            "Album/Cover/Back.jpg",
+            "Album/Cover/Full.jpg",
+        ]);
+    }
+
+    #[test]
+    fn scans_artwork_subdirectory_of_parent_for_disc_directories() {
+        let music = TempMusicDir::new();
+        music.touch("Album/CD1/song.flac");
+        music.touch("Album/CD1/cover.jpg");
+        music.touch("Album/Cover/CD1.jpg");
+        music.touch("Album/Cover/CD2.jpg");
+
+        let result = discover_directory_images(music.path(), "Album/CD1/song.flac");
+
+        assert_eq!(relative(music.path(), result), vec![
+            "Album/CD1/cover.jpg",
+            "Album/Cover/CD1.jpg",
+            "Album/Cover/CD2.jpg",
         ]);
     }
 

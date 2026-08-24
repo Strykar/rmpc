@@ -13,9 +13,10 @@ All notable changes to this project will be documented in this file.
   case-insensitive in-order subsequence matching in the pane filter (`/`), applied to song
   and directory rows in the queue and browser panes
 - Added `album_art.slideshow` to cycle through multiple covers when available: the embedded
-  picture, the cover file and other images in the song's directory. Advances automatically on a
-  configurable interval, or manually by clicking/scrolling the album art or via the new `albumart`
-  keybinds (`NextImage`, `PreviousImage`).
+  picture, the cover file and other images in the song's directory, including artwork
+  subdirectories (Cover, Scans, ...). Byte-identical copies are shown only once. Advances
+  automatically on a configurable interval, or manually by clicking/scrolling the album art or via
+  the new `albumart` keybinds (`NextImage`, `PreviousImage`).
 - Added `current` option to `Save()` keybind to save the currently playing song
 - Added a new vertical volume slider pane.
 - **Breaking** `ExternalCommand` can now have arguments supplied at runtime. This will break your
