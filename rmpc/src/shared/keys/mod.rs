@@ -1,5 +1,5 @@
 mod action_event;
-mod actions;
+pub mod actions;
 mod key_resolver;
 mod trie;
 

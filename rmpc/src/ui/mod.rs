@@ -1153,6 +1153,7 @@ pub enum UiEvent {
     ImageEncodeFailed { err: anyhow::Error },
     DownloadsUpdated,
     DisableQueueHighlight,
+    AlbumArtSlideshowTick,
 }
 
 impl TryFrom<IdleEvent> for UiEvent {

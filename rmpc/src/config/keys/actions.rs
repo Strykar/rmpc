@@ -333,6 +333,40 @@ impl ToDescription for LogsActions {
     }
 }
 
+// Album art actions
+
+#[derive(Debug, serde::Serialize, serde::Deserialize, Clone, PartialEq)]
+pub enum AlbumArtActionsFile {
+    NextImage,
+    PreviousImage,
+}
+
+#[derive(Debug, Display, Clone, Copy, EnumDiscriminants, PartialEq, Eq)]
+#[strum_discriminants(derive(VariantArray))]
+pub enum AlbumArtActions {
+    NextImage,
+    PreviousImage,
+}
+
+impl From<AlbumArtActionsFile> for AlbumArtActions {
+    fn from(value: AlbumArtActionsFile) -> Self {
+        match value {
+            AlbumArtActionsFile::NextImage => AlbumArtActions::NextImage,
+            AlbumArtActionsFile::PreviousImage => AlbumArtActions::PreviousImage,
+        }
+    }
+}
+
+impl ToDescription for AlbumArtActions {
+    fn to_description(&self) -> Cow<'static, str> {
+        match self {
+            AlbumArtActions::NextImage => "Show next album art image",
+            AlbumArtActions::PreviousImage => "Show previous album art image",
+        }
+        .into()
+    }
+}
+
 // Queue actions
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq)]

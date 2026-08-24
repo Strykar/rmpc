@@ -17,7 +17,7 @@ use crate::{
     config::{Config, cli::RemoteCommandQuery, tabs::PaneType},
     ctx::Ctx,
     shared::{
-        album_art,
+        album_art::{self, ArtSlide},
         events::{AppEvent, LoadAlbumArtResult, WorkDone},
         ext::error::ErrorExt,
         id::{self, Id},
@@ -372,7 +372,7 @@ fn main_task<B: Backend + std::io::Write>(
                             if let Err(err) = ui.on_command_finished(
                                 album_art::ALBUM_ART,
                                 Some(PaneType::AlbumArt),
-                                MpdQueryResult::AlbumArt(Some(data)),
+                                MpdQueryResult::AlbumArt(vec![ArtSlide::Bytes(Arc::new(data))]),
                                 &mut ctx,
                             ) {
                                 log::error!(error:? = err; "UI failed to handle album art loaded event");
@@ -383,7 +383,7 @@ fn main_task<B: Backend + std::io::Write>(
                             if let Err(err) = ui.on_command_finished(
                                 album_art::ALBUM_ART,
                                 Some(PaneType::AlbumArt),
-                                MpdQueryResult::AlbumArt(None),
+                                MpdQueryResult::AlbumArt(Vec::new()),
                                 &mut ctx,
                             ) {
                                 log::error!(error:? = err; "UI failed to handle display default album art event");

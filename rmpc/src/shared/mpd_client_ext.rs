@@ -20,6 +20,7 @@ use crate::{
     config::keys::actions::{AddOpts, AutoplayKind, Position},
     ctx::Ctx,
     shared::{
+        album_art::{ArtSlide, assemble_slides, discover_directory_images},
         ext::error::ErrorExt as _,
         macros::{status_error, status_info, status_warn},
     },
@@ -97,6 +98,12 @@ pub trait MpdClientExt {
         path: &str,
         order: AlbumArtOrder,
     ) -> Result<Option<Vec<u8>>, MpdError>;
+    fn find_album_art_slides(
+        &mut self,
+        path: &str,
+        order: AlbumArtOrder,
+        include_directory: bool,
+    ) -> Result<Vec<ArtSlide>, MpdError>;
     fn get_status_and_current_song(&mut self) -> Result<(Status, Option<Song>), MpdError>;
 }
 
@@ -644,6 +651,36 @@ impl<T: MpdClient + MpdCommand + ProtoClient> MpdClientExt for T {
         }
     }
 
+    fn find_album_art_slides(
+        &mut self,
+        path: &str,
+        order: AlbumArtOrder,
+        include_directory: bool,
+    ) -> Result<Vec<ArtSlide>, MpdError> {
+        let embedded = match order {
+            AlbumArtOrder::FileOnly => None,
+            _ => read_picture_tolerant(self, path),
+        };
+
+        let files = if include_directory && !matches!(order, AlbumArtOrder::EmbeddedOnly) {
+            self.config()
+                .map(|config| config.music_directory.clone())
+                .map_or_else(Vec::new, |dir| discover_directory_images(Path::new(&dir), path))
+        } else {
+            Vec::new()
+        };
+
+        // the cover file is among the directory images, ask MPD for it only
+        // when the directory could not be scanned
+        let albumart = if files.is_empty() && !matches!(order, AlbumArtOrder::EmbeddedOnly) {
+            albumart_tolerant(self, path)
+        } else {
+            None
+        };
+
+        Ok(assemble_slides(embedded, albumart, files, order))
+    }
+
     fn get_status_and_current_song(&mut self) -> Result<(Status, Option<Song>), MpdError> {
         self.send_start_cmd_list_ok()?;
         self.send_get_status()?;
@@ -655,6 +692,31 @@ impl<T: MpdClient + MpdCommand + ProtoClient> MpdClientExt for T {
         self.read_ok()?;
 
         Ok((status, current_song))
+    }
+}
+
+/// Reads the embedded picture, treating "no picture" and errors as absent so
+/// slideshow assembly can continue with the remaining sources.
+fn read_picture_tolerant(client: &mut impl MpdClient, path: &str) -> Option<Vec<u8>> {
+    match client.read_picture(path) {
+        Ok(art) => art,
+        Err(MpdError::Mpd(MpdFailureResponse { code: ErrorCode::NoExist, .. })) => None,
+        Err(err) => {
+            status_error!(error:? = err; "Failed to read picture. {}", err.to_status());
+            None
+        }
+    }
+}
+
+/// Same as [`read_picture_tolerant`] but for the cover file.
+fn albumart_tolerant(client: &mut impl MpdClient, path: &str) -> Option<Vec<u8>> {
+    match client.albumart(path) {
+        Ok(art) => art,
+        Err(MpdError::Mpd(MpdFailureResponse { code: ErrorCode::NoExist, .. })) => None,
+        Err(err) => {
+            status_error!(error:? = err; "Failed to read cover file. {}", err.to_status());
+            None
+        }
     }
 }
 

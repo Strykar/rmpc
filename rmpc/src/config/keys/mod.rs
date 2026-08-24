@@ -5,6 +5,7 @@ pub use actions::LogsActions;
 #[cfg(debug_assertions)]
 use actions::LogsActionsFile;
 pub use actions::{
+    AlbumArtActions,
     AlbumsActions,
     ArtistsActions,
     CommonAction,
@@ -13,7 +14,7 @@ pub use actions::{
     QueueActions,
     SearchActions,
 };
-use actions::{CommonActionFile, GlobalActionFile, QueueActionsFile};
+use actions::{AlbumArtActionsFile, CommonActionFile, GlobalActionFile, QueueActionsFile};
 pub use key::Key;
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +48,7 @@ pub struct KeyConfig {
     #[cfg(debug_assertions)]
     pub logs: HashMap<KeySequence, LogsActions>,
     pub queue: HashMap<KeySequence, QueueActions>,
+    pub albumart: HashMap<KeySequence, AlbumArtActions>,
 }
 
 // It is important here that the deserialization does not put in filled key maps
@@ -63,6 +65,8 @@ pub struct KeyConfigFile {
     pub logs: HashMap<KeySequence, LogsActionsFile>,
     #[serde(default)]
     pub queue: HashMap<KeySequence, QueueActionsFile>,
+    #[serde(default)]
+    pub albumart: HashMap<KeySequence, AlbumArtActionsFile>,
 }
 
 impl Default for KeyConfigFile {
@@ -182,11 +186,13 @@ impl Default for KeyConfigFile {
             (s().char('S'),                       L::ToggleScroll),
         ]);
 
+        let albumart = HashMap::new();
+
         #[cfg(not(debug_assertions))]
-        return KeyConfigFile { clear: false, global, navigation, queue };
+        return KeyConfigFile { clear: false, global, navigation, queue, albumart };
 
         #[cfg(debug_assertions)]
-        return KeyConfigFile { clear: false, global, navigation, queue, logs };
+        return KeyConfigFile { clear: false, global, navigation, queue, logs, albumart };
     }
 }
 
@@ -221,6 +227,7 @@ impl TryFrom<KeyConfigFile> for KeyConfig {
                     .into_iter()
                     .map(|(k, v)| -> anyhow::Result<_> { Ok((k, v.try_into()?)) })
                     .collect::<anyhow::Result<_>>()?,
+                albumart: value.albumart.into_iter().map(|(k, v)| (k, v.into())).collect(),
             })
         } else {
             let global: HashMap<KeySequence, GlobalAction> =
@@ -238,16 +245,20 @@ impl TryFrom<KeyConfigFile> for KeyConfig {
             #[cfg(debug_assertions)]
             let logs: HashMap<KeySequence, LogsActions> =
                 value.logs.into_iter().map(|(k, v)| (k, v.into())).collect();
+            let albumart: HashMap<KeySequence, AlbumArtActions> =
+                value.albumart.into_iter().map(|(k, v)| (k, v.into())).collect();
 
             let mut result = KeyConfig::default();
 
-            let all_key_overrides = global.keys().chain(navigation.keys()).chain(queue.keys());
+            let all_key_overrides =
+                global.keys().chain(navigation.keys()).chain(queue.keys()).chain(albumart.keys());
             #[cfg(debug_assertions)]
             let all_key_overrides = all_key_overrides.chain(logs.keys());
             for key in all_key_overrides {
                 result.global.remove(key);
                 result.navigation.remove(key);
                 result.queue.remove(key);
+                result.albumart.remove(key);
                 #[cfg(debug_assertions)]
                 result.logs.remove(key);
             }
@@ -262,6 +273,10 @@ impl TryFrom<KeyConfigFile> for KeyConfig {
 
             for (k, v) in queue {
                 result.queue.insert(k, v);
+            }
+
+            for (k, v) in albumart {
+                result.albumart.insert(k, v);
             }
 
             #[cfg(debug_assertions)]
@@ -311,7 +326,8 @@ mod tests {
             navigation: HashMap::from([
                 (Key { key: KeyCode::Char('a'), modifiers: KeyModifiers::CONTROL, }.into(), CommonActionFile::Up),
                 (Key { key: KeyCode::Char('b'), modifiers: KeyModifiers::SHIFT }.into(), CommonActionFile::Up)
-            ])
+            ]),
+            albumart: HashMap::new()
         };
         let expected = KeyConfig {
             global: HashMap::from([(Key { key: KeyCode::Char('a'), modifiers: KeyModifiers::CONTROL, }.into(), GlobalAction::Quit)]),
@@ -325,6 +341,7 @@ mod tests {
             search: HashMap::from([]),
             navigation: HashMap::from([(Key { key: KeyCode::Char('a'), modifiers: KeyModifiers::CONTROL }.into(), CommonAction::Up),
                                        (Key { key: KeyCode::Char('b'), modifiers: KeyModifiers::SHIFT }.into(), CommonAction::Up)]),
+            albumart: HashMap::new(),
         };
 
         let result: KeyConfig = input.try_into().unwrap();
@@ -350,6 +367,7 @@ mod tests {
             ]),
             #[cfg(debug_assertions)]
             logs: HashMap::from([(Key { key: KeyCode::Char('a'), modifiers: KeyModifiers::CONTROL, }.into(), LogsActionsFile::Clear)]),
+            albumart: HashMap::new(),
         };
 
         let mut default: KeyConfig = KeyConfig::default();

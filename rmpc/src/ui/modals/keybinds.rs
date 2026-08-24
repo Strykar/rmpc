@@ -262,6 +262,7 @@ impl Modal for KeybindsModal {
         let global = keybinds.global.sort_by_action().collect_vec();
         let navigation = keybinds.navigation.sort_by_action().collect_vec();
         let queue = keybinds.queue.sort_by_action().collect_vec();
+        let albumart = keybinds.albumart.sort_by_action().collect_vec();
         let global_rows: (Vec<_>, Vec<_>) = row(
             &global,
             key_area.width,
@@ -289,6 +290,15 @@ impl Modal for KeybindsModal {
             ctx.config.theme.highlighted_item_style,
         )
         .unzip();
+        let albumart_rows: (Vec<_>, Vec<_>) = row(
+            &albumart,
+            key_area.width,
+            action_area.width,
+            desc_area.width,
+            self.filter_active.then_some(filter.as_str()),
+            ctx.config.theme.highlighted_item_style,
+        )
+        .unzip();
 
         let rows = row_header(&global, "Global", header_style)
             .into_iter()
@@ -297,6 +307,8 @@ impl Modal for KeybindsModal {
             .chain(nav_rows.1)
             .chain(row_header(&queue, "Queue", header_style))
             .chain(queue_rows.1)
+            .chain(row_header(&albumart, "Album art", header_style))
+            .chain(albumart_rows.1)
             .collect_vec();
 
         self.filter_rows = Vec::new();
@@ -306,6 +318,8 @@ impl Modal for KeybindsModal {
         self.filter_rows.extend(nav_rows.0.into_iter().map(Some));
         self.filter_rows.push(None);
         self.filter_rows.extend(queue_rows.0.into_iter().map(Some));
+        self.filter_rows.push(None);
+        self.filter_rows.extend(albumart_rows.0.into_iter().map(Some));
 
         self.scrolling_state.set_content_and_viewport_len(rows.len(), table_area.height.into());
 

@@ -9,7 +9,7 @@ use rmpc_mpd::{
     commands::{Decoder, IdleEvent, Song, Status, Volume, list::MpdGroupedList},
 };
 
-use super::{events::AppEvent, mpd_client_ext::PartitionedOutput};
+use super::{album_art::ArtSlide, events::AppEvent, mpd_client_ext::PartitionedOutput};
 use crate::{
     config::tabs::PaneType,
     shared::{events::ClientRequest, macros::try_skip, mpd_client_ext::MpdClientExt},
@@ -86,7 +86,7 @@ pub(crate) enum MpdQueryResult {
     SearchResult { data: Vec<Song> },
     AddToPlaylist { playlists: Vec<String>, song_file: String },
     AddToPlaylistMultiple { playlists: Vec<String>, song_files: Vec<String> },
-    AlbumArt(Option<Vec<u8>>),
+    AlbumArt(Vec<ArtSlide>),
     Status { status: Status, current_song: Option<Song>, source_event: Option<IdleEvent> },
     Queue(Option<Vec<Song>>),
     Volume(Volume),

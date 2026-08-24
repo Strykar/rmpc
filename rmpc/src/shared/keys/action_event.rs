@@ -3,7 +3,7 @@ use std::{ops::Not, sync::Arc};
 #[cfg(debug_assertions)]
 use crate::config::keys::LogsActions;
 use crate::{
-    config::keys::{CommonAction, GlobalAction, QueueActions},
+    config::keys::{AlbumArtActions, CommonAction, GlobalAction, QueueActions},
     shared::keys::actions::Actions,
 };
 
@@ -53,6 +53,18 @@ impl ActionEvent {
             .already_handled
             .not()
             .then(|| self.actions.iter().find_map(|act| act.as_queue()))
+            .flatten();
+        if result.is_some() {
+            self.already_handled = true;
+        }
+        result
+    }
+
+    pub fn claim_albumart(&mut self) -> Option<&AlbumArtActions> {
+        let result = self
+            .already_handled
+            .not()
+            .then(|| self.actions.iter().find_map(|act| act.as_albumart()))
             .flatten();
         if result.is_some() {
             self.already_handled = true;
