@@ -253,9 +253,15 @@ mod test {
         }
     }
 
+    /// Normalise on read so the mock still records what the code under test
+    /// actually asked for.
+    fn norm(paths: &[String]) -> Vec<String> {
+        paths.iter().map(|p| p.replace('\\', "/")).collect()
+    }
+
     macro_rules! calls {
         ($fs:expr, $method:expr) => {
-            $fs.calls.borrow().get($method).unwrap_or(&Vec::new())
+            norm($fs.calls.borrow().get($method).unwrap_or(&Vec::new()))
         };
     }
 
@@ -269,7 +275,7 @@ mod test {
         let result = eject_inner(&fs, Path::new(DATA_DIR));
 
         assert_eq!(
-            result.unwrap_err().to_string(),
+            result.unwrap_err().to_string().replace('\\', "/"),
             "Failed to read manifest file at '/home/user/.local/share/rmpcd/lua/manifest.json'"
         );
     }
@@ -284,7 +290,7 @@ mod test {
         let result = eject_inner(&fs, Path::new(DATA_DIR));
 
         assert_eq!(
-            result.unwrap_err().to_string(),
+            result.unwrap_err().to_string().replace('\\', "/"),
             "Failed to parse manifest file at '/home/user/.local/share/rmpcd/lua/manifest.json' with content 'invalid json'"
         );
     }
@@ -410,8 +416,12 @@ mod test {
         let m: Manifest = serde_json::from_str(&String::from_utf8_lossy(
             fs.write_contents
                 .borrow()
-                .get("/home/user/.local/share/rmpcd/lua/manifest.json")
-                .unwrap(),
+                .iter()
+                .find(|(k, _)| {
+                    k.replace('\\', "/") == "/home/user/.local/share/rmpcd/lua/manifest.json"
+                })
+                .expect("manifest was not written")
+                .1,
         ))
         .unwrap();
         assert_eq!(m.rmpcd_version, crate_version);

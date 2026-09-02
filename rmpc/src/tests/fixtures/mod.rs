@@ -1,7 +1,8 @@
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
-    os::unix::net::UnixStream,
     time::{Duration, Instant},
 };
 
@@ -10,6 +11,8 @@ use ratatui::{Terminal, backend::TestBackend};
 use rmpc_mpd::commands::Status;
 use rmpc_shared::version::Version;
 use rstest::fixture;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use crate::{
     config::{Config, tabs::TabName},

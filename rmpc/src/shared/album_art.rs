@@ -445,7 +445,7 @@ mod discovery_tests {
     fn relative(music_dir: &Path, paths: Vec<PathBuf>) -> Vec<String> {
         paths
             .into_iter()
-            .map(|p| p.strip_prefix(music_dir).unwrap().to_str().unwrap().to_owned())
+            .map(|p| p.strip_prefix(music_dir).unwrap().to_str().unwrap().replace('\\', "/"))
             .collect()
     }
 

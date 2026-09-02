@@ -262,6 +262,7 @@ pub mod utils {
             assert_eq!(env_var_expand(input), expected);
         }
 
+        #[cfg(unix)]
         #[test_case("$HOME", "/home/some_user")]
         #[test_case("$HOME/yes", "/home/some_user/yes")]
         #[test_case("/start/$VALUE/end", "/start/path/end")]
@@ -274,6 +275,30 @@ pub mod utils {
 
             ENV.clear();
             ENV.set("HOME".to_string(), "/home/some_user".to_string());
+            ENV.set("VALUE".to_string(), "path".to_string());
+            ENV.set("EMPTY".to_string(), String::new());
+            let got = absolute_env_var_expand_path(PathBuf::from(input).as_path()).ok().unwrap();
+            assert_eq!(got, Some(PathBuf::from(expected)));
+        }
+
+        // Windows spells absolute with a drive prefix and HOME as C:\Users\...,
+        // so the unix cases above are input it cannot produce.
+        #[cfg(windows)]
+        #[test_case("$HOME", "C:\\Users\\some_user")]
+        #[test_case("$HOME\\yes", "C:\\Users\\some_user\\yes")]
+        #[test_case("C:\\start\\$VALUE\\end", "C:\\start\\path\\end")]
+        #[test_case("C:\\$EMPTY\\path", "C:\\\\path")]
+        #[test_case("C:\\$NOT_SET", "C:\\$NOT_SET")]
+        #[test_case("C:\\basic\\path", "C:\\basic\\path")]
+        // a forward slash is a legal separator on Windows and must survive
+        #[test_case("C:/fwd/$VALUE/end", "C:/fwd/path/end")]
+        // and a mixed one, as a config synced from a unix box would look
+        #[test_case("C:\\mixed/$VALUE\\tail", "C:\\mixed/path\\tail")]
+        fn env_var_expansion_path_windows(input: &str, expected: &str) {
+            let _lock = ENV.lock();
+
+            ENV.clear();
+            ENV.set("HOME".to_string(), "C:\\Users\\some_user".to_string());
             ENV.set("VALUE".to_string(), "path".to_string());
             ENV.set("EMPTY".to_string(), String::new());
             let got = absolute_env_var_expand_path(PathBuf::from(input).as_path()).ok().unwrap();
