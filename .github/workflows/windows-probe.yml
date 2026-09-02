@@ -1,0 +1,105 @@
+# Answers the open question in README section 5 without needing a Windows box.
+#
+# HOW TO USE: the probe is a cargo package that has to exist on the branch you
+# push. Do not put it under drafts/ or notes/; this repo excludes both in
+# .git/info/exclude, so `git add` skips them silently and the probe step then
+# fails with a missing directory.
+#
+#   git checkout -b windows-probe
+#   mkdir -p ci .github/workflows
+#   cp -r <bundle>/probe ci/windows-probe
+#   cp <bundle>/ci/windows-probe.yml .github/workflows/
+#   git add ci .github && git commit -m 'ci: windows probe'
+#   git push fork windows-probe          # your fork, not upstream
+#
+# windows-latest was Microsoft Windows Server 2025 Datacenter, build 26100,
+# when this last ran. Do not assume; the Environment step prints it. AF_UNIX
+# is present, so Q1 is answerable, and the suite runs natively on MSVC, a
+# target the cross build never tried.
+#
+# STATUS: run 33583089273 on Strykar/rmpc is green. It answered Q1 in full
+# (AF_UNIX works, including remove_file on a bound socket path) and reported
+# 1070/1086 with cargo nextest. The 16 failures split 9 separator-handling
+# and 7 is_absolute, both in rmpc-shared/src/paths.rs. Its predecessor,
+# 33582077947, failed the build
+# and is why rmpcd/build.rs is patched.
+# There is no build cache, so expect roughly fifteen minutes.
+#
+# Step order is deliberate: the probe and the test numbers are the point, so
+# they run before the lints, and the lints cannot block them. Nothing here
+# gates the build.
+name: windows-probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['windows-probe*']
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ORDER MATTERS. dtolnay/rust-toolchain ends with `rustup default <tc>`,
+      # so whichever of these runs last becomes the default for every bare
+      # cargo call below. nightly is installed first, only for rustfmt (the
+      # repo's rustfmt.toml sets unstable options), and stable runs last so it
+      # is what actually builds and tests.
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      # one process per test, and it sets the cargo env each binary expects
+      - uses: taiki-e/install-action@nextest
+
+      - name: Environment
+        run: |
+          [System.Environment]::OSVersion.Version
+          systeminfo | Select-String "^OS Name","^OS Version"
+          rustup show active-toolchain
+          cargo --version
+          cargo +nightly fmt --version
+
+      # Q1 is the blocker: bind, full roundtrip, try_clone, read-timeout
+      # ErrorKind, and whether remove_file works on a path a listener holds.
+      # probe/Cargo.toml carries its own [workspace] so cargo does not treat
+      # it as a stray member of the rmpc workspace.
+      - name: Behaviour probe
+        working-directory: ci/windows-probe
+        run: cargo run --release
+
+      - name: Build (msvc, debug and release)
+        run: |
+          cargo build --workspace --locked
+          cargo build --workspace --locked --release
+
+      # THE number. One process per test, so a poisoned ENV mutex in one test
+      # cannot take out the rest of its binary. See README section 6.
+      # Under wine this is 1056/1086. On Windows it was 1070/1086: the 14
+      # AF_UNIX failures are gone and 16 path-handling ones remain (9
+      # separator, 7 is_absolute).
+      - name: Test (msvc, one process per test)
+        run: cargo nextest run --workspace --locked --no-fail-fast
+        continue-on-error: true
+
+      # For comparison with evidence/windows-test-run.txt, which shows why the
+      # per-crate counts mislead.
+      - name: Test (msvc, cargo's default one process per crate)
+        run: cargo test --workspace --locked --no-fail-fast
+        continue-on-error: true
+
+      # Never run on msvc, only on the gnu cross build, so let it report
+      # without blocking the steps above.
+      - name: Clippy (msvc, debug and release)
+        continue-on-error: true
+        run: |
+          cargo clippy --workspace --all-targets --locked
+          cargo clippy --workspace --all-targets --locked --release
+
+      - name: Rustfmt
+        continue-on-error: true
+        run: cargo +nightly fmt --all -- --check
