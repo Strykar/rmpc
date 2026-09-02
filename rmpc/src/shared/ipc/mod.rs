@@ -1,4 +1,6 @@
-use std::{io::Write, os::unix::net::UnixStream, path::PathBuf, time::Duration};
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+use std::{io::Write, path::PathBuf, time::Duration};
 
 use anyhow::Result;
 use commands::query_tab::QueryCommand;
@@ -8,6 +10,8 @@ use ipc_stream::IpcStream;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use strum::IntoDiscriminant;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use super::exit_code::ExitCode;
 use crate::{

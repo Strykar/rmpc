@@ -64,11 +64,12 @@ enum PkgCommand {
 }
 
 fn init_logging(level: &str) -> Result<(WorkerGuard, WorkerGuard)> {
-    let uid = rustix::process::geteuid();
-    let file_appender = tracing_appender::rolling::never(
-        std::env::temp_dir(),
-        format!("rmpcd_{}.log", uid.as_raw()),
-    );
+    // The uid separates users sharing /tmp; Windows temp is already per-user.
+    #[cfg(unix)]
+    let filename = format!("rmpcd_{}.log", rustix::process::geteuid().as_raw());
+    #[cfg(not(unix))]
+    let filename = "rmpcd.log".to_string();
+    let file_appender = tracing_appender::rolling::never(std::env::temp_dir(), filename);
     let (non_blocking_file, file_guard) = tracing_appender::non_blocking(file_appender);
     let (non_blocking_stderr, stderr_guard) = tracing_appender::non_blocking(std::io::stderr());
 

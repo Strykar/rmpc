@@ -4,14 +4,9 @@ use anyhow::Result;
 use crossbeam::channel::Sender;
 use ratatui::{layout::Rect, prelude::IntoCrossterm};
 
-use super::{
-    Backend,
-    block::Block,
-    iterm2::Iterm2,
-    kitty::Kitty,
-    sixel::Sixel,
-    ueberzug::{Layer, Ueberzug},
-};
+#[cfg(unix)]
+use super::ueberzug::{Layer, Ueberzug};
+use super::{Backend, block::Block, iterm2::Iterm2, kitty::Kitty, sixel::Sixel};
 use crate::{
     config::album_art::ImageMethod,
     ctx::Ctx,
@@ -32,6 +27,7 @@ pub struct AlbumArtFacade {
 #[derive(Debug, Default)]
 enum ImageBackend {
     Kitty(Kitty),
+    #[cfg(unix)]
     Ueberzug(Ueberzug),
     Iterm2(Iterm2),
     Sixel(Sixel),
@@ -43,6 +39,7 @@ enum ImageBackend {
 #[derive(Debug, Default)]
 pub enum EncodeData {
     Kitty(<Kitty as Backend>::EncodedData),
+    #[cfg(unix)]
     Ueberzug(<Ueberzug as Backend>::EncodedData),
     Iterm2(<Iterm2 as Backend>::EncodedData),
     Sixel(<Sixel as Backend>::EncodedData),
@@ -56,8 +53,19 @@ impl AlbumArtFacade {
         let config = ctx.config.as_ref();
         let image_backend = match config.album_art.method {
             ImageMethod::Kitty => ImageBackend::Kitty(Kitty),
+            #[cfg(unix)]
             ImageMethod::UeberzugWayland => ImageBackend::Ueberzug(Ueberzug::new(Layer::Wayland)),
+            #[cfg(unix)]
             ImageMethod::UeberzugX11 => ImageBackend::Ueberzug(Ueberzug::new(Layer::X11)),
+            // Warn rather than silently changing renderer: reaching here
+            // usually means a config copied from a Linux machine.
+            #[cfg(not(unix))]
+            ImageMethod::UeberzugWayland | ImageMethod::UeberzugX11 => {
+                log::warn!(
+                    "ueberzug is not available on this platform, falling back to the 'Block' image method"
+                );
+                ImageBackend::Block(Block)
+            }
             ImageMethod::Iterm2 => ImageBackend::Iterm2(Iterm2),
             ImageMethod::Sixel => ImageBackend::Sixel(Sixel),
             ImageMethod::Block => ImageBackend::Block(Block),
@@ -138,6 +146,7 @@ impl AlbumArtFacade {
                     )?))
                 })))?;
             }
+            #[cfg(unix)]
             ImageBackend::Ueberzug(_ueberzug) => {
                 self.work_tx.send(WorkRequest::ResizeImage(Box::new(move || {
                     Ok(EncodeData::Ueberzug(Ueberzug::create_data(
@@ -191,6 +200,7 @@ impl AlbumArtFacade {
             (ImageBackend::Kitty(kitty), EncodeData::Kitty(data)) => {
                 kitty.hide(w, self.last_size, c).and_then(|()| kitty.display(w, data, ctx))
             }
+            #[cfg(unix)]
             (ImageBackend::Ueberzug(ueberzug), EncodeData::Ueberzug(data)) => {
                 ueberzug.hide(w, self.last_size, c).and_then(|()| ueberzug.display(w, data, ctx))
             }
@@ -232,6 +242,7 @@ impl AlbumArtFacade {
         self.request_queue.clear();
         match &mut self.image_backend {
             ImageBackend::Kitty(s) => s.hide(w, self.last_size, c)?,
+            #[cfg(unix)]
             ImageBackend::Ueberzug(s) => s.hide(w, self.last_size, c)?,
             ImageBackend::Iterm2(s) => s.hide(w, self.last_size, c)?,
             ImageBackend::Sixel(s) => s.hide(w, self.last_size, c)?,
@@ -246,6 +257,7 @@ impl AlbumArtFacade {
         self.is_showing = false;
         match state {
             ImageBackend::Kitty(kitty) => Box::new(kitty).cleanup(self.last_size),
+            #[cfg(unix)]
             ImageBackend::Ueberzug(ueberzug) => Box::new(ueberzug).cleanup(self.last_size),
             ImageBackend::Iterm2(iterm2) => Box::new(iterm2).cleanup(self.last_size),
             ImageBackend::Sixel(s) => Box::new(s).cleanup(self.last_size),

@@ -20,7 +20,6 @@ md5 = { workspace = true }
 mlua = { workspace = true }
 reqwest = { workspace = true }
 ron = {workspace = true }
-rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
@@ -38,6 +37,9 @@ zbus = { workspace = true }
 
 [build-dependencies]
 walkdir = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
 
 [dev-dependencies]
 rmpc-shared = { path = "../rmpc-shared", features = ["test-impl"] }

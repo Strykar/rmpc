@@ -8,7 +8,6 @@ use std::{
 
 use anyhow::{Context, Result, anyhow};
 use ratatui::layout::Rect;
-use rustix::path::Arg;
 use serde::Serialize;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 

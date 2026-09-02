@@ -23,9 +23,11 @@ use ratatui::{
 use rmpc_mpd::commands::State;
 
 use super::Pane;
+#[cfg(unix)]
+use crate::config::cava::CavaInputMethod;
 use crate::{
     config::{
-        cava::{Cava, CavaInputMethod},
+        cava::Cava,
         theme::cava::{CavaTheme, Orientation},
     },
     ctx::Ctx,
@@ -186,7 +188,11 @@ impl CavaPane {
     fn spawn_cava(bars: u16, config: &Cava) -> Result<ProcessGuard> {
         let cfg_dir = std::env::temp_dir().join("rmpc");
         std::fs::create_dir_all(&cfg_dir)?;
-        let cfg_path = cfg_dir.join(format!("cava-{}.conf", rustix::process::geteuid().as_raw()));
+        #[cfg(unix)]
+        let cfg_name = format!("cava-{}.conf", rustix::process::geteuid().as_raw());
+        #[cfg(not(unix))]
+        let cfg_name = "cava.conf".to_string();
+        let cfg_path = cfg_dir.join(cfg_name);
         let cfg_string = config.to_cava_config_file(bars)?;
         std::fs::write(&cfg_path, cfg_string)?;
 
@@ -203,6 +209,10 @@ impl CavaPane {
         })
     }
 
+    #[cfg(not(unix))]
+    fn try_clear_fifo(_config: &Cava) {}
+
+    #[cfg(unix)]
     fn try_clear_fifo(config: &Cava) {
         // Attempt to clear MPD's fifo to keep the visualiser in sync with the current
         // track's audio data

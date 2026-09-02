@@ -6,7 +6,6 @@ use std::{
 
 use anyhow::Result;
 use itertools::Itertools;
-use rustix::path::Arg;
 use walkdir::WalkDir;
 
 use crate::shared::ytdlp::error::YtDlpParseError;
@@ -73,7 +72,7 @@ impl YtDlpItem {
             .map(|entry| entry.into_path());
 
         for file in files {
-            log::debug!(file:? = file.as_str(); "Deleting cached file");
+            log::debug!(file:? = file.display(); "Deleting cached file");
             std::fs::remove_file(file)?;
         }
 

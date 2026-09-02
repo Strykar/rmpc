@@ -2,11 +2,12 @@
 use std::os::linux::net::SocketAddrExt;
 #[cfg(target_os = "linux")]
 use std::os::unix::net::SocketAddr;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     collections::HashSet,
     io::{BufRead, BufReader, Write},
     net::{Shutdown, TcpStream},
-    os::unix::net::UnixStream,
     time::Duration,
 };
 
@@ -79,6 +80,7 @@ impl std::fmt::Debug for Client<'_> {
 }
 
 pub enum TcpOrUnixStream {
+    #[cfg(unix)]
     Unix(UnixStream),
     Tcp(TcpStream),
 }
@@ -86,6 +88,7 @@ pub enum TcpOrUnixStream {
 impl TcpOrUnixStream {
     fn set_write_timeout(&mut self, duration: Option<std::time::Duration>) -> std::io::Result<()> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => {
                 s.set_write_timeout(duration)?;
             }
@@ -98,6 +101,7 @@ impl TcpOrUnixStream {
 
     fn set_read_timeout(&mut self, duration: Option<std::time::Duration>) -> std::io::Result<()> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => {
                 s.set_read_timeout(duration)?;
             }
@@ -111,14 +115,18 @@ impl TcpOrUnixStream {
     fn set_keepalive(self, enable: bool) -> std::io::Result<TcpOrUnixStream> {
         if enable {
             match self {
+                #[cfg(unix)]
                 s @ TcpOrUnixStream::Unix(_) => Ok(s),
                 TcpOrUnixStream::Tcp(s) => {
                     let socket = Socket::from(s);
                     socket.set_keepalive(true)?;
                     let keepalive = TcpKeepalive::new()
                         .with_time(Duration::from_secs(30))
-                        .with_interval(Duration::from_secs(10))
-                        .with_retries(3);
+                        .with_interval(Duration::from_secs(10));
+                    // socket2 has no with_retries where the platform lacks
+                    // TCP_KEEPCNT. Windows then uses its own probe count.
+                    #[cfg(not(windows))]
+                    let keepalive = keepalive.with_retries(3);
                     socket.set_tcp_keepalive(&keepalive)?;
                     Ok(TcpOrUnixStream::Tcp(TcpStream::from(socket)))
                 }
@@ -130,6 +138,7 @@ impl TcpOrUnixStream {
 
     pub fn try_clone(&self) -> std::io::Result<Self> {
         Ok(match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => TcpOrUnixStream::Unix(s.try_clone()?),
             TcpOrUnixStream::Tcp(s) => TcpOrUnixStream::Tcp(s.try_clone()?),
         })
@@ -137,6 +146,7 @@ impl TcpOrUnixStream {
 
     pub fn shutdown_both(&mut self) -> std::io::Result<()> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => s.shutdown(Shutdown::Both),
             TcpOrUnixStream::Tcp(s) => s.shutdown(Shutdown::Both),
         }
@@ -146,6 +156,7 @@ impl TcpOrUnixStream {
 impl std::io::Read for TcpOrUnixStream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => s.read(buf),
             TcpOrUnixStream::Tcp(s) => s.read(buf),
         }
@@ -155,6 +166,7 @@ impl std::io::Read for TcpOrUnixStream {
 impl std::io::Write for TcpOrUnixStream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => s.write(buf),
             TcpOrUnixStream::Tcp(s) => s.write(buf),
         }
@@ -162,6 +174,7 @@ impl std::io::Write for TcpOrUnixStream {
 
     fn flush(&mut self) -> std::io::Result<()> {
         match self {
+            #[cfg(unix)]
             TcpOrUnixStream::Unix(s) => s.flush(),
             TcpOrUnixStream::Tcp(s) => s.flush(),
         }
@@ -180,7 +193,14 @@ impl<'name> Client<'name> {
     ) -> MpdResult<Client<'name>> {
         let mut stream = match addr {
             MpdAddress::IpAndPort(ref addr) => TcpOrUnixStream::Tcp(TcpStream::connect(addr)?),
+            #[cfg(unix)]
             MpdAddress::SocketPath(ref addr) => TcpOrUnixStream::Unix(UnixStream::connect(addr)?),
+            #[cfg(not(unix))]
+            MpdAddress::SocketPath(_) => {
+                return Err(MpdError::Generic(
+                    "Unix socket connections are only supported on unix".to_string(),
+                ));
+            }
             #[cfg(target_os = "linux")]
             MpdAddress::AbstractSocket(ref addr) => {
                 let addr = SocketAddr::from_abstract_name(addr)?;
@@ -258,14 +278,21 @@ impl<'name> Client<'name> {
         debug!(name = self.name, addr:? = self.addr; "trying to reconnect");
         let mut stream = match &self.addr {
             MpdAddress::IpAndPort(addr) => TcpOrUnixStream::Tcp(TcpStream::connect(addr)?),
+            #[cfg(unix)]
             MpdAddress::SocketPath(addr) => TcpOrUnixStream::Unix(UnixStream::connect(addr)?),
+            #[cfg(not(unix))]
+            MpdAddress::SocketPath(_) => {
+                return Err(MpdError::Generic(
+                    "Unix socket connections are only supported on unix".to_string(),
+                ));
+            }
             #[cfg(target_os = "linux")]
             MpdAddress::AbstractSocket(addr) => {
                 let addr = SocketAddr::from_abstract_name(addr)?;
                 TcpOrUnixStream::Unix(UnixStream::connect_addr(&addr)?)
             }
             #[cfg(not(target_os = "linux"))]
-            MpdAddress::AbstractSocket(addr) => {
+            MpdAddress::AbstractSocket(_) => {
                 return Err(MpdError::Generic(
                     "Abstract socket only supported on Linux".to_string(),
                 ));

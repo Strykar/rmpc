@@ -3298,6 +3298,7 @@ dependencies = [
  "test-case",
  "textwrap",
  "thiserror 2.0.18",
+ "uds_windows",
  "unicase",
  "unicode-segmentation",
  "unicode-width",

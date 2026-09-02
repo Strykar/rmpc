@@ -1,10 +1,11 @@
-use std::{
-    io::{BufRead, BufReader},
-    os::unix::net::UnixStream,
-};
+use std::io::{BufRead, BufReader};
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 
 use rmpc_shared::string_ext::StringExt;
 use thiserror::Error;
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 use super::ipc_stream::{IPC_RESPONSE_ERROR, IPC_RESPONSE_SUCCESS};
 
@@ -68,8 +69,14 @@ impl InFlightIpcCommand {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod test {
-    use std::{io::Write, os::unix::net::UnixStream};
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::net::UnixStream;
 
+    #[cfg(windows)]
+    use uds_windows::UnixStream;
+
+    use super::IpcCommandError;
     use crate::shared::ipc::in_flight_ipc::InFlightIpcCommand;
 
     #[test]
@@ -152,8 +159,15 @@ mod test {
         let ipc_command = InFlightIpcCommand { stream };
 
         let response = ipc_command.read_response();
-        assert!(response.map_err(|err| err.to_string()).is_err_and(|err| {
-            err.starts_with("error: socket error, Resource temporarily unavailable")
-        }));
+        let Err(IpcCommandError::SocketError(err)) = response else {
+            panic!("expected a socket error, got {response:?}");
+        };
+        // Not a string match: an expired SO_RCVTIMEO is EAGAIN on unix and
+        // WSAETIMEDOUT on Windows.
+        assert!(
+            matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+            "unexpected error kind {:?}: {err}",
+            err.kind()
+        );
     }
 }

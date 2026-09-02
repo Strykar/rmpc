@@ -1,9 +1,13 @@
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 use std::{
     collections::HashMap,
     io::{Read, Write},
-    os::unix::net::UnixStream,
     time::Duration,
 };
+
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 pub const IPC_RESPONSE_SUCCESS: &str = "ok";
 pub const IPC_RESPONSE_ERROR: &str = "error";
@@ -116,13 +120,16 @@ impl Drop for IpcStream {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod test {
+    #[cfg(unix)]
+    use std::os::unix::net::UnixStream;
     use std::{
         collections::HashMap,
         io::{BufRead, BufReader, Read},
-        os::unix::net::UnixStream,
     };
 
     use serde_json::json;
+    #[cfg(windows)]
+    use uds_windows::UnixStream;
 
     use crate::shared::ipc::ipc_stream::{IPC_RESPONSE_SUCCESS, IpcStream};
 

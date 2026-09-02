@@ -25,12 +25,16 @@ pub fn init_console() -> Result<LoggerHandle, FlexiLoggerError> {
 
 #[allow(dead_code)]
 fn init_release(tx: Sender<AppEvent>) -> Result<LoggerHandle, FlexiLoggerError> {
-    let uid = rustix::process::geteuid();
+    // The uid separates users sharing /tmp; Windows temp is already per-user.
+    #[cfg(unix)]
+    let basename = format!("rmpc_{}", rustix::process::geteuid().as_raw());
+    #[cfg(not(unix))]
+    let basename = "rmpc".to_string();
     flexi_logger::Logger::try_with_env_or_str("debug")?
         .log_to_file(
             FileSpec::default()
                 .directory(std::env::temp_dir())
-                .basename(format!("rmpc_{}", uid.as_raw()))
+                .basename(&basename)
                 .suppress_timestamp(),
         )
         .add_writer("status_bar", Box::new(StatusBarWriter::new(tx)))
@@ -41,12 +45,15 @@ fn init_release(tx: Sender<AppEvent>) -> Result<LoggerHandle, FlexiLoggerError> 
 
 #[allow(dead_code)]
 fn init_debug(tx: Sender<AppEvent>) -> Result<LoggerHandle, FlexiLoggerError> {
-    let uid = rustix::process::geteuid();
+    #[cfg(unix)]
+    let basename = format!("rmpc_{}", rustix::process::geteuid().as_raw());
+    #[cfg(not(unix))]
+    let basename = "rmpc".to_string();
     flexi_logger::Logger::try_with_env_or_str("debug")?
         .log_to_file_and_writer(
             FileSpec::default()
                 .directory(std::env::temp_dir())
-                .basename(format!("rmpc_{}", uid.as_raw()))
+                .basename(&basename)
                 .suppress_timestamp(),
             Box::new(AppEventChannelWriter::new(tx.clone())),
         )

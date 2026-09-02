@@ -1,12 +1,15 @@
+#[cfg(unix)]
+use std::os::unix::net::UnixListener;
 use std::{
     io::{BufRead, BufReader},
-    os::unix::net::UnixListener,
     path::PathBuf,
     sync::Arc,
 };
 
 use anyhow::{Context, Result};
 use crossbeam::channel::Sender;
+#[cfg(windows)]
+use uds_windows::UnixListener;
 
 use crate::{
     AppEvent,

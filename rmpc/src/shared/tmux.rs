@@ -289,6 +289,8 @@ fn session_has_attached_client() -> Result<bool> {
 
 /// Returns true when rmpc is ran inside Tmux but its pane is not in a visible
 /// window or the session has no attached clients.
+// Only the ueberzug backend asks, and that is unix only.
+#[cfg(unix)]
 pub fn is_in_tmux_and_hidden() -> Result<bool> {
     if !*IS_TMUX {
         return Ok(false);

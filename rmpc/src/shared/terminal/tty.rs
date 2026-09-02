@@ -6,6 +6,7 @@ use std::{
 use anyhow::Result;
 use parking_lot::{Mutex, MutexGuard};
 
+#[cfg(unix)]
 use crate::shared::tmux::IS_TMUX;
 
 pub struct Tty {
@@ -76,6 +77,12 @@ impl Read for TtyReader {
 }
 
 impl Tty {
+    #[cfg(not(unix))]
+    pub fn query_term(_query: &str, _read_until: impl Fn((u8, &str)) -> bool) -> Result<String> {
+        anyhow::bail!("terminal capability queries are not implemented on windows yet")
+    }
+
+    #[cfg(unix)]
     pub fn query_term(query: &str, read_until: impl Fn((u8, &str)) -> bool) -> Result<String> {
         let query = if *IS_TMUX {
             format!("\x1bPtmux;{}\x1b\\", query.replace('\x1b', "\x1b\x1b"))

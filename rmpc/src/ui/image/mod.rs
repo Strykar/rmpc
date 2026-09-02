@@ -22,6 +22,7 @@ pub mod facade;
 pub mod iterm2;
 pub mod kitty;
 pub mod sixel;
+#[cfg(unix)]
 pub mod ueberzug;
 
 #[allow(unused)]

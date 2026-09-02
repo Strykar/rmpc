@@ -28,7 +28,6 @@ flate2 = { workspace = true }
 itertools = { workspace = true }
 ron = { workspace = true }
 derive_more = { workspace = true }
-rustix = { workspace = true }
 bitflags = { workspace = true }
 log = { workspace = true }
 flexi_logger = { workspace = true }
@@ -39,7 +38,6 @@ either = { workspace = true }
 walkdir = { workspace = true }
 which = { workspace = true }
 url = { workspace = true }
-sysinfo = { workspace = true }
 color_quant = { workspace = true }
 enum-map = { workspace = true }
 textwrap = { workspace = true }
@@ -54,6 +52,14 @@ thiserror = { workspace = true }
 parking_lot = { workspace = true }
 unicode-segmentation = { workspace = true }
 winnow = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+# only the ueberzug backend needs it, and that is unix only
+sysinfo = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.1"
 
 [dev-dependencies]
 rstest = { workspace = true }
